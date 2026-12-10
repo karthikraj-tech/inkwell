@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:indexes": "tsx scripts/create-indexes.ts",
+    "db:seed": "tsx scripts/seed.ts",
     "make-admin": "tsx scripts/make-admin.ts"
   },
   "dependencies": {
