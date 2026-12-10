@@ -9,7 +9,8 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:indexes": "tsx scripts/create-indexes.ts"
+    "db:indexes": "tsx scripts/create-indexes.ts",
+    "make-admin": "tsx scripts/make-admin.ts"
   },
   "dependencies": {
     "@better-auth/mongo-adapter": "^1.7.30",

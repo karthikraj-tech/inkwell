@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const nonEmptyString = z.string().trim().min(1);
+const urlSchema = z.string().trim().url();
 
 /**
  * Returns the MongoDB connection URI from environment variables.
@@ -39,4 +40,62 @@ export function getSafeTestMongoUri(): string | null {
   }
 
   return raw;
+}
+
+/**
+ * Returns the Better Auth signing secret (must be at least 32 characters).
+ */
+export function getAuthSecret(): string {
+  const secret = process.env.BETTER_AUTH_SECRET?.trim() ?? "";
+  if (secret.length < 32) {
+    throw new Error(
+      "BETTER_AUTH_SECRET environment variable must be at least 32 characters.",
+    );
+  }
+  return secret;
+}
+
+/**
+ * Returns the canonical base URL for Better Auth.
+ */
+export function getAuthUrl(): string {
+  const raw = process.env.BETTER_AUTH_URL?.trim();
+  if (!raw) {
+    if (process.env.VERCEL_URL) {
+      return `https://${process.env.VERCEL_URL}`;
+    }
+    if (process.env.NODE_ENV !== "production") {
+      return "http://localhost:3000";
+    }
+    throw new Error("BETTER_AUTH_URL environment variable is required.");
+  }
+
+  const parsed = urlSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error("BETTER_AUTH_URL must be a valid URL.");
+  }
+  return parsed.data.replace(/\/+$/, "");
+}
+
+/**
+ * Returns the deduplicated list of trusted origins for Better Auth and Origin checks.
+ */
+export function getAllowedOrigins(): string[] {
+  const origins = new Set<string>();
+  origins.add(new URL(getAuthUrl()).origin);
+
+  if (process.env.VERCEL_URL) {
+    origins.add(`https://${process.env.VERCEL_URL}`);
+  }
+
+  const rawList = process.env.ALLOWED_ORIGINS?.trim();
+  if (rawList) {
+    for (const item of rawList.split(",")) {
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      origins.add(new URL(trimmed).origin);
+    }
+  }
+
+  return Array.from(origins);
 }

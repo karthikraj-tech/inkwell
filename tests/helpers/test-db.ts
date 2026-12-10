@@ -1,4 +1,5 @@
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import { resetAuthCache } from "@/lib/auth";
 import {
   connectToDatabase,
   disconnectFromDatabase,
@@ -38,6 +39,14 @@ export async function setupTestDatabase(): Promise<void> {
   }
 
   process.env.MONGODB_URI = uri;
+  process.env.BETTER_AUTH_SECRET =
+    process.env.BETTER_AUTH_SECRET && process.env.BETTER_AUTH_SECRET.length >= 32
+      ? process.env.BETTER_AUTH_SECRET
+      : "test-only-secret-at-least-32-characters-long";
+  process.env.BETTER_AUTH_URL = "http://localhost:3000";
+  process.env.ALLOWED_ORIGINS = "http://localhost:3000";
+
+  resetAuthCache();
   await connectToDatabase(uri);
 
   const db = await getMongoDb();
@@ -62,6 +71,7 @@ export async function clearTestDatabase(): Promise<void> {
  * Disconnects Mongoose and stops the temporary replica set if started.
  */
 export async function teardownTestDatabase(): Promise<void> {
+  resetAuthCache();
   await disconnectFromDatabase();
   if (replSet) {
     await replSet.stop();
