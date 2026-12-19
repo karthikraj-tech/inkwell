@@ -3,8 +3,8 @@ import { jsonError, jsonSuccess } from "@/lib/api-response";
 import { connectToDatabase, getMongoClient } from "@/lib/db";
 import { deriveExcerptFromMarkdown } from "@/lib/markdown";
 import {
+  getPostForViewerById,
   isSlugDuplicateError,
-  lookupAuthorNames,
   parseJsonBody,
   postNotFoundResponse,
   serializePostDetail,
@@ -41,22 +41,13 @@ export async function GET(
     return jsonError(400, "INVALID_ID", "Invalid post ID.");
   }
 
-  await connectToDatabase();
-
-  const post = await PostModel.findById(objectId).lean();
+  const viewer = await getCurrentUser(request.headers);
+  const post = await getPostForViewerById(objectId, viewer);
   if (!post) {
     return postNotFoundResponse();
   }
 
-  if (post.status !== "PUBLISHED") {
-    const viewer = await getCurrentUser(request.headers);
-    if (!viewer || viewer.id !== post.authorId.toString()) {
-      return postNotFoundResponse();
-    }
-  }
-
-  const authorNames = await lookupAuthorNames([post.authorId]);
-  return jsonSuccess({ post: serializePostDetail(post, authorNames) });
+  return jsonSuccess({ post });
 }
 
 /**

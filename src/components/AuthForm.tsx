@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { useToast } from "@/components/Toast";
 import { authClient } from "@/lib/auth-client";
 
 interface AuthFormProps {
@@ -11,6 +13,7 @@ interface AuthFormProps {
 
 export function AuthForm({ mode }: AuthFormProps) {
   const router = useRouter();
+  const toast = useToast();
   const isRegister = mode === "register";
 
   const [name, setName] = useState("");
@@ -25,7 +28,9 @@ export function AuthForm({ mode }: AuthFormProps) {
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || password.length < 8) {
-      setError("Please enter a valid email and a password of at least 8 characters.");
+      setError(
+        "Please enter a valid email and a password of at least 8 characters.",
+      );
       return;
     }
 
@@ -48,47 +53,50 @@ export function AuthForm({ mode }: AuthFormProps) {
           });
 
       if (result.error) {
-        setError(result.error.message ?? "Authentication failed. Please try again.");
+        const message =
+          result.error.message ?? "Authentication failed. Please try again.";
+        setError(message);
+        toast.error(message);
         return;
       }
 
-      router.push("/");
+      toast.success(isRegister ? "Account created." : "Welcome back!");
+      router.push(isRegister ? "/dashboard" : "/");
       router.refresh();
     } catch {
-      setError("Something went wrong. Please try again.");
+      const message = "Something went wrong. Please try again.";
+      setError(message);
+      toast.error(message);
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="mx-auto w-full max-w-md rounded-lg border border-zinc-200 bg-white p-6 shadow-sm">
-      <h1 className="text-2xl font-semibold text-zinc-900">
-        {isRegister ? "Create an Inkwell account" : "Sign in to Inkwell"}
+    <div className="mx-auto w-full max-w-md rounded-xl border border-stone-200 bg-white p-6 shadow-xs sm:p-8">
+      <h1 className="font-serif text-2xl font-bold text-stone-900">
+        {isRegister ? "Create your account" : "Sign in to Inkwell"}
       </h1>
-      <p className="mt-1 text-sm text-zinc-600">
+      <p className="mt-1.5 text-sm text-stone-600">
         {isRegister
-          ? "Register with your email and a password (8+ characters)."
-          : "Enter your email and password to continue."}
+          ? "Join with your email and a password of 8+ characters."
+          : "Welcome back. Enter your email and password to continue."}
       </p>
 
       {error ? (
-        <div
-          role="alert"
-          className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-        >
-          {error}
+        <div className="mt-4">
+          <ErrorBanner message={error} />
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
         {isRegister ? (
           <div>
             <label
               htmlFor="auth-name"
-              className="block text-sm font-medium text-zinc-800"
+              className="block text-sm font-medium text-stone-800"
             >
-              Name
+              Display name
             </label>
             <input
               id="auth-name"
@@ -100,7 +108,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               autoComplete="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 focus:border-zinc-900 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50 px-3 py-2 text-sm text-stone-900 focus:border-teal-700 focus:bg-white"
               placeholder="Alex Rivera"
             />
           </div>
@@ -109,9 +117,9 @@ export function AuthForm({ mode }: AuthFormProps) {
         <div>
           <label
             htmlFor="auth-email"
-            className="block text-sm font-medium text-zinc-800"
+            className="block text-sm font-medium text-stone-800"
           >
-            Email
+            Email address
           </label>
           <input
             id="auth-email"
@@ -121,7 +129,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 focus:border-zinc-900 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50 px-3 py-2 text-sm text-stone-900 focus:border-teal-700 focus:bg-white"
             placeholder="you@example.com"
           />
         </div>
@@ -129,7 +137,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         <div>
           <label
             htmlFor="auth-password"
-            className="block text-sm font-medium text-zinc-800"
+            className="block text-sm font-medium text-stone-800"
           >
             Password
           </label>
@@ -143,7 +151,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             autoComplete={isRegister ? "new-password" : "current-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 focus:border-zinc-900 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50 px-3 py-2 text-sm text-stone-900 focus:border-teal-700 focus:bg-white"
             placeholder="At least 8 characters"
           />
         </div>
@@ -151,32 +159,35 @@ export function AuthForm({ mode }: AuthFormProps) {
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting
             ? isRegister
               ? "Creating account..."
               : "Signing in..."
             : isRegister
-              ? "Register"
+              ? "Create account"
               : "Sign in"}
         </button>
       </form>
 
-      <p className="mt-5 text-center text-sm text-zinc-600">
+      <p className="mt-6 text-center text-sm text-stone-600">
         {isRegister ? (
           <>
             Already have an account?{" "}
-            <Link href="/login" className="font-medium text-zinc-900 underline">
+            <Link
+              href="/login"
+              className="font-medium text-teal-700 underline underline-offset-2 hover:text-teal-900"
+            >
               Sign in
             </Link>
           </>
         ) : (
           <>
-            Need an account?{" "}
+            New to Inkwell?{" "}
             <Link
               href="/register"
-              className="font-medium text-zinc-900 underline"
+              className="font-medium text-teal-700 underline underline-offset-2 hover:text-teal-900"
             >
               Register
             </Link>

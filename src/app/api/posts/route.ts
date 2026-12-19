@@ -4,11 +4,10 @@ import { connectToDatabase } from "@/lib/db";
 import { deriveExcerptFromMarkdown } from "@/lib/markdown";
 import {
   isSlugDuplicateError,
-  lookupAuthorNames,
-  serializePostDetail,
-  serializePostSummary,
-  validationErrorResponse,
   parseJsonBody,
+  queryPublicPosts,
+  serializePostDetail,
+  validationErrorResponse,
 } from "@/lib/posts";
 import { assertTrustedOrigin, requireUser } from "@/lib/security";
 import { buildUniqueSlug, slugifyTitle } from "@/lib/slug";
@@ -37,42 +36,8 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   const { q, tag, sort, page, limit } = parsed.data;
-
-  await connectToDatabase();
-
-  const filter: Record<string, unknown> = {
-    status: "PUBLISHED",
-  };
-  if (tag) {
-    filter.tags = tag;
-  }
-  if (q) {
-    filter.$text = { $search: q };
-  }
-
-  const sortOrder = sort === "oldest" ? 1 : -1;
-  const skip = (page - 1) * limit;
-
-  const [posts, total] = await Promise.all([
-    PostModel.find(filter)
-      .sort({ publishedAt: sortOrder, createdAt: sortOrder, _id: sortOrder })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-    PostModel.countDocuments(filter),
-  ]);
-
-  const authorNames = await lookupAuthorNames(posts.map((p) => p.authorId));
-  const items = posts.map((post) => serializePostSummary(post, authorNames));
-  const totalPages = Math.max(1, Math.ceil(total / limit));
-
-  return jsonSuccess({
-    items,
-    page,
-    limit,
-    total,
-    totalPages,
-  });
+  const result = await queryPublicPosts({ q, tag, sort, page, limit });
+  return jsonSuccess(result);
 }
 
 /**

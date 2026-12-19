@@ -2,12 +2,11 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
 import {
-  type CommentThreadDTO,
+  queryPostComments,
   serializeComment,
 } from "@/lib/comments";
 import { connectToDatabase } from "@/lib/db";
 import {
-  lookupAuthorNames,
   parseJsonBody,
   postNotFoundResponse,
   validationErrorResponse,
@@ -22,7 +21,7 @@ import {
   parseObjectId,
   requireUser,
 } from "@/lib/security";
-import { type CommentDocument, CommentModel } from "@/models/comment.model";
+import { CommentModel } from "@/models/comment.model";
 import { PostModel } from "@/models/post.model";
 import {
   createCommentSchema,
@@ -31,12 +30,6 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-interface GroupedReplyBucket {
-  _id: mongoose.Types.ObjectId;
-  total: number;
-  replies: CommentDocument[];
-}
 
 /**
  * GET /api/posts/[id]/comments
@@ -64,116 +57,14 @@ export async function GET(
     return validationErrorResponse(parsed.error, 400);
   }
 
-  const { page, limit, replyLimit } = parsed.data;
+  const viewer = await getCurrentUser(request.headers);
+  const result = await queryPostComments(postObjectId, viewer, parsed.data);
 
-  await connectToDatabase();
-
-  const post = await PostModel.findById(postObjectId, {
-    status: 1,
-    authorId: 1,
-  }).lean();
-
-  if (!post || post.status !== "PUBLISHED") {
+  if (!result) {
     return postNotFoundResponse();
   }
 
-  const viewer = await getCurrentUser(request.headers);
-  const canSeeHidden =
-    viewer !== null &&
-    (viewer.role === "ADMIN" || viewer.id === post.authorId.toString());
-
-  const skip = (page - 1) * limit;
-  const topLevelFilter = {
-    postId: new mongoose.Types.ObjectId(postObjectId),
-    parentId: null,
-  };
-
-  const [topLevelComments, total] = await Promise.all([
-    CommentModel.find(topLevelFilter)
-      .sort({ createdAt: 1, _id: 1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-    CommentModel.countDocuments(topLevelFilter),
-  ]);
-
-  const replyBuckets = new Map<string, { replies: CommentDocument[]; total: number }>();
-
-  if (topLevelComments.length > 0) {
-    const parentIds = topLevelComments.map((comment) => comment._id);
-    const grouped = await CommentModel.aggregate<GroupedReplyBucket>([
-      {
-        $match: {
-          postId: new mongoose.Types.ObjectId(postObjectId),
-          parentId: { $in: parentIds },
-        },
-      },
-      { $sort: { createdAt: 1, _id: 1 } },
-      {
-        $group: {
-          _id: "$parentId",
-          total: { $sum: 1 },
-          replies: { $push: "$$ROOT" },
-        },
-      },
-      {
-        $project: {
-          total: 1,
-          replies: { $slice: ["$replies", replyLimit] },
-        },
-      },
-    ]);
-
-    for (const bucket of grouped) {
-      replyBuckets.set(bucket._id.toString(), {
-        total: bucket.total,
-        replies: bucket.replies,
-      });
-    }
-  }
-
-  const authorIds: mongoose.Types.ObjectId[] = [];
-  for (const comment of topLevelComments) {
-    if (!comment.isDeleted) {
-      authorIds.push(comment.authorId);
-    }
-    const bucket = replyBuckets.get(comment._id.toString());
-    if (bucket) {
-      for (const reply of bucket.replies) {
-        if (!reply.isDeleted) {
-          authorIds.push(reply.authorId);
-        }
-      }
-    }
-  }
-
-  const authorNames = await lookupAuthorNames(authorIds);
-
-  const items: CommentThreadDTO[] = topLevelComments.map((comment) => {
-    const bucket = replyBuckets.get(comment._id.toString());
-    const replyDocs = bucket?.replies ?? [];
-    const replyCount = bucket?.total ?? 0;
-
-    return {
-      ...serializeComment(comment, authorNames, { canSeeHidden }),
-      replies: replyDocs.map((reply) =>
-        serializeComment(reply, authorNames, { canSeeHidden }),
-      ),
-      replyCount,
-      hasMoreReplies: replyCount > replyDocs.length,
-    };
-  });
-
-  const totalPages = Math.max(1, Math.ceil(total / limit));
-
-  return jsonSuccess({
-    items,
-    page,
-    limit,
-    replyLimit,
-    total,
-    totalPages,
-  });
+  return jsonSuccess(result);
 }
 
 /**

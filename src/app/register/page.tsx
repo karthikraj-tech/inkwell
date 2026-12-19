@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/AuthForm";
+import { SiteHeader } from "@/components/SiteHeader";
 import { getCurrentUser } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +12,11 @@ export default async function RegisterPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-12">
-      <AuthForm mode="register" />
-    </main>
+    <div>
+      <SiteHeader user={null} />
+      <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6 sm:py-16">
+        <AuthForm mode="register" />
+      </main>
+    </div>
   );
 }

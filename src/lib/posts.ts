@@ -1,9 +1,14 @@
 import type { ObjectId } from "mongodb";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 import type { z } from "zod";
 import { jsonError } from "@/lib/api-response";
-import { getMongoDb } from "@/lib/db";
-import type { PostDocument, PostStatus } from "@/models/post.model";
+import { connectToDatabase, getMongoDb } from "@/lib/db";
+import type { AuthenticatedUser } from "@/lib/security";
+import {
+  type PostDocument,
+  PostModel,
+  type PostStatus,
+} from "@/models/post.model";
 
 export interface PostAuthorSummary {
   id: string;
@@ -27,6 +32,14 @@ export interface PostSummaryDTO {
 
 export interface PostDetailDTO extends PostSummaryDTO {
   content: string;
+}
+
+export interface PaginatedPostsResult {
+  items: PostSummaryDTO[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }
 
 type PostLike = {
@@ -104,9 +117,10 @@ export async function lookupAuthorNames(
     .toArray();
 
   for (const userDoc of users) {
-    const name = typeof userDoc.name === "string" && userDoc.name.trim()
-      ? userDoc.name
-      : "Unknown author";
+    const name =
+      typeof userDoc.name === "string" && userDoc.name.trim()
+        ? userDoc.name
+        : "Unknown author";
     nameMap.set(userDoc._id.toString(), name);
   }
 
@@ -145,6 +159,169 @@ export function serializePostDetail(
     ...serializePostSummary(post, authorNames),
     content: post.content,
   };
+}
+
+/**
+ * Shared read service for the public feed (PUBLISHED posts only).
+ * Used by both GET /api/posts and Server Components.
+ */
+export async function queryPublicPosts(params: {
+  q?: string;
+  tag?: string;
+  sort: "newest" | "oldest";
+  page: number;
+  limit: number;
+}): Promise<PaginatedPostsResult> {
+  const { q, tag, sort, page, limit } = params;
+
+  await connectToDatabase();
+
+  const filter: Record<string, unknown> = {
+    status: "PUBLISHED",
+  };
+  if (tag) {
+    filter.tags = tag;
+  }
+  if (q) {
+    filter.$text = { $search: q };
+  }
+
+  const sortOrder = sort === "oldest" ? 1 : -1;
+  const skip = (page - 1) * limit;
+
+  const [posts, total] = await Promise.all([
+    PostModel.find(filter)
+      .sort({ publishedAt: sortOrder, createdAt: sortOrder, _id: sortOrder })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    PostModel.countDocuments(filter),
+  ]);
+
+  const authorNames = await lookupAuthorNames(posts.map((p) => p.authorId));
+  const items = posts.map((post) => serializePostSummary(post, authorNames));
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  return {
+    items,
+    page,
+    limit,
+    total,
+    totalPages,
+  };
+}
+
+/**
+ * Returns popular tags from PUBLISHED posts only (never leaks draft tags).
+ */
+export async function queryPublishedTags(limit = 12): Promise<string[]> {
+  await connectToDatabase();
+
+  const results = await PostModel.aggregate<{ _id: string; count: number }>([
+    { $match: { status: "PUBLISHED" } },
+    { $unwind: "$tags" },
+    { $group: { _id: "$tags", count: { $sum: 1 } } },
+    { $sort: { count: -1, _id: 1 } },
+    { $limit: limit },
+  ]);
+
+  return results.map((entry) => entry._id);
+}
+
+/**
+ * Shared read service for a signed-in user's own posts (drafts and published).
+ */
+export async function queryMyPosts(
+  authorId: string,
+  params: {
+    status?: PostStatus;
+    page: number;
+    limit: number;
+  },
+): Promise<PaginatedPostsResult> {
+  const { status, page, limit } = params;
+
+  await connectToDatabase();
+
+  const authorObjectId = new mongoose.Types.ObjectId(authorId);
+  const filter: Record<string, unknown> = {
+    authorId: authorObjectId,
+  };
+  if (status) {
+    filter.status = status;
+  }
+
+  const skip = (page - 1) * limit;
+
+  const [posts, total] = await Promise.all([
+    PostModel.find(filter)
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    PostModel.countDocuments(filter),
+  ]);
+
+  const authorNames = await lookupAuthorNames([authorObjectId]);
+  const items = posts.map((post) => serializePostSummary(post, authorNames));
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  return {
+    items,
+    page,
+    limit,
+    total,
+    totalPages,
+  };
+}
+
+async function resolvePostForViewer(
+  post: PostDocument | null,
+  viewer: AuthenticatedUser | null,
+): Promise<PostDetailDTO | null> {
+  if (!post) {
+    return null;
+  }
+
+  if (post.status !== "PUBLISHED") {
+    if (!viewer || viewer.id !== post.authorId.toString()) {
+      return null;
+    }
+  }
+
+  const authorNames = await lookupAuthorNames([post.authorId]);
+  return serializePostDetail(post, authorNames);
+}
+
+/**
+ * Fetches a single post by slug applying identical visibility rules to API and RSCs.
+ * Returns null for missing posts or drafts belonging to another user.
+ */
+export async function getPostForViewerBySlug(
+  rawSlug: string,
+  viewer: AuthenticatedUser | null,
+): Promise<PostDetailDTO | null> {
+  const slug = rawSlug.trim().toLowerCase();
+  if (!slug) {
+    return null;
+  }
+
+  await connectToDatabase();
+  const post = await PostModel.findOne({ slug }).lean();
+  return resolvePostForViewer(post, viewer);
+}
+
+/**
+ * Fetches a single post by ObjectId applying identical visibility rules to API and RSCs.
+ * Returns null for missing posts or drafts belonging to another user.
+ */
+export async function getPostForViewerById(
+  objectId: ObjectId,
+  viewer: AuthenticatedUser | null,
+): Promise<PostDetailDTO | null> {
+  await connectToDatabase();
+  const post = await PostModel.findById(objectId).lean();
+  return resolvePostForViewer(post, viewer);
 }
 
 /**

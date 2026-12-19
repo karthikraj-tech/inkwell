@@ -1,13 +1,6 @@
-import mongoose from "mongoose";
 import { jsonSuccess } from "@/lib/api-response";
-import { connectToDatabase } from "@/lib/db";
-import {
-  lookupAuthorNames,
-  serializePostSummary,
-  validationErrorResponse,
-} from "@/lib/posts";
+import { queryMyPosts, validationErrorResponse } from "@/lib/posts";
 import { requireUser } from "@/lib/security";
-import { PostModel } from "@/models/post.model";
 import { listMyPostsQuerySchema } from "@/schemas/post.schema";
 
 export const runtime = "nodejs";
@@ -34,39 +27,6 @@ export async function GET(request: Request): Promise<Response> {
     return validationErrorResponse(parsed.error, 400);
   }
 
-  const { status, page, limit } = parsed.data;
-
-  await connectToDatabase();
-
-  const filter: Record<string, unknown> = {
-    authorId: new mongoose.Types.ObjectId(authResult.user.id),
-  };
-  if (status) {
-    filter.status = status;
-  }
-
-  const skip = (page - 1) * limit;
-
-  const [posts, total] = await Promise.all([
-    PostModel.find(filter)
-      .sort({ updatedAt: -1, _id: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-    PostModel.countDocuments(filter),
-  ]);
-
-  const authorNames = await lookupAuthorNames([
-    new mongoose.Types.ObjectId(authResult.user.id),
-  ]);
-  const items = posts.map((post) => serializePostSummary(post, authorNames));
-  const totalPages = Math.max(1, Math.ceil(total / limit));
-
-  return jsonSuccess({
-    items,
-    page,
-    limit,
-    total,
-    totalPages,
-  });
+  const result = await queryMyPosts(authResult.user.id, parsed.data);
+  return jsonSuccess(result);
 }

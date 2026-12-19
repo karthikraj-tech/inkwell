@@ -1,12 +1,6 @@
 import { jsonSuccess } from "@/lib/api-response";
-import { connectToDatabase } from "@/lib/db";
-import {
-  lookupAuthorNames,
-  postNotFoundResponse,
-  serializePostDetail,
-} from "@/lib/posts";
+import { getPostForViewerBySlug, postNotFoundResponse } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/security";
-import { PostModel } from "@/models/post.model";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,26 +14,13 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ): Promise<Response> {
-  const { slug: rawSlug } = await params;
-  const slug = rawSlug.trim().toLowerCase();
-  if (!slug) {
-    return postNotFoundResponse();
-  }
+  const { slug } = await params;
+  const viewer = await getCurrentUser(request.headers);
+  const post = await getPostForViewerBySlug(slug, viewer);
 
-  await connectToDatabase();
-
-  const post = await PostModel.findOne({ slug }).lean();
   if (!post) {
     return postNotFoundResponse();
   }
 
-  if (post.status !== "PUBLISHED") {
-    const viewer = await getCurrentUser(request.headers);
-    if (!viewer || viewer.id !== post.authorId.toString()) {
-      return postNotFoundResponse();
-    }
-  }
-
-  const authorNames = await lookupAuthorNames([post.authorId]);
-  return jsonSuccess({ post: serializePostDetail(post, authorNames) });
+  return jsonSuccess({ post });
 }
