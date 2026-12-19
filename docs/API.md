@@ -1,6 +1,6 @@
 # Inkwell REST API Reference
 
-This document describes the REST API endpoints currently implemented in Inkwell (Phases 1–3).
+This document describes the REST API endpoints currently implemented in Inkwell (Phases 1–4).
 
 ## Conventions
 
@@ -181,3 +181,120 @@ Deletes a post and all its comments inside a MongoDB transaction.
 - **Access:** **Post author** or **Admin**
 - **Response `200`:** `{ "deleted": true, "id": "..." }`
 - **Errors:** `400 INVALID_ID`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`
+
+---
+
+## 3. Comments API
+
+### `GET /api/posts/[id]/comments`
+
+Lists paginated top-level comments (`parentId: null`) for a **`PUBLISHED` post only**, along with a bounded slice of 1-level replies per top-level comment.
+
+- **Access:** Public (published posts only; drafts return `404` for everyone)
+- **Query Parameters:**
+  - `page` *(optional, default `1`, min `1`, max `1000`)* — page of top-level comments
+  - `limit` *(optional, default `20`, min `1`, **max `50`**)* — top-level comments per page
+  - `replyLimit` *(optional, default `20`, min `1`, **max `50`**)* — maximum replies returned per top-level comment
+- **Privacy / Placeholder Rules:**
+  - Deleted comments (kept as placeholders when they have replies): `content: null`, `author: null`, `isDeleted: true`, `isEdited: false`, `placeholder: "[Comment deleted]"`.
+  - Hidden comments: for Guests, other Users, and the comment author, `content: null`, `isHidden: true`, `placeholder: "[Comment hidden]"`. Only the **post author** and **Admin** receive hidden `content` for moderation.
+- **Response `200`:**
+
+```json
+{
+  "items": [
+    {
+      "id": "...",
+      "postId": "...",
+      "parentId": null,
+      "author": { "id": "...", "name": "..." },
+      "content": "Great article!",
+      "placeholder": null,
+      "isEdited": false,
+      "isHidden": false,
+      "isDeleted": false,
+      "createdAt": "2026-12-19T12:00:00.000Z",
+      "updatedAt": "2026-12-19T12:00:00.000Z",
+      "replies": [],
+      "replyCount": 0,
+      "hasMoreReplies": false
+    }
+  ],
+  "page": 1,
+  "limit": 20,
+  "replyLimit": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+- **Errors:** `400 INVALID_ID` / `VALIDATION_ERROR`, `404 NOT_FOUND` (missing or draft post)
+
+---
+
+### `POST /api/posts/[id]/comments`
+
+Creates a top-level comment or a 1-level reply on a **`PUBLISHED` post**.
+
+- **Access:** Signed-in User or Admin
+- **Headers:** Trusted `Origin`, valid session cookie
+- **Rate Limit:** `10` comments per `60` seconds per authenticated user (`429 RATE_LIMITED` with `Retry-After` header). Uses in-memory storage (resets on restart and is not shared across multiple serverless instances).
+- **Request Body:**
+  - `content`: string (trimmed, 1–2,000 chars, required)
+  - `parentId`: ObjectId string or `null` (optional). If provided, the parent must exist, belong to the **same post**, be a **top-level** comment (`parentId: null`), and must not be deleted or hidden.
+- **Response `201`:** `{ "comment": { ...CommentDTO } }`
+- **Errors:**
+  - `400 INVALID_ID` / `INVALID_JSON` / `VALIDATION_ERROR` / `INVALID_PARENT` (cross-post reply or >1 level deep)
+  - `401 UNAUTHORIZED`
+  - `403 FORBIDDEN` (bad Origin)
+  - `404 NOT_FOUND` (missing/draft post or missing parent comment)
+  - `409 CONFLICT` (parent is deleted or hidden)
+  - `429 RATE_LIMITED`
+
+---
+
+### `PATCH /api/comments/[id]`
+
+Edits a comment's text and marks `isEdited: true`.
+
+- **Access:** **Comment author only** (post author and Admin receive `403`).
+- **Headers:** Trusted `Origin`, valid session cookie
+- **Request Body:** `{ "content": "..." }` (trimmed, 1–2,000 chars)
+- **Response `200`:** `{ "comment": { ...CommentDTO, "isEdited": true } }`
+- **Errors:**
+  - `400 INVALID_ID` / `INVALID_JSON` / `VALIDATION_ERROR`
+  - `401 UNAUTHORIZED`
+  - `403 FORBIDDEN` (bad Origin or not comment author)
+  - `404 NOT_FOUND` (missing comment or post is not published)
+  - `409 CONFLICT` (comment is deleted or hidden)
+
+---
+
+### `DELETE /api/comments/[id]`
+
+Deletes a comment inside a MongoDB transaction.
+
+- **Access:** **Comment author only** (post author and Admin receive `403`).
+- **Headers:** Trusted `Origin`, valid session cookie
+- **Placeholder Rule:**
+  - If the comment has replies, its `content` is wiped to `""`, `isDeleted` is set to `true`, and `placeholder: true` is returned so replies stay visible under `"[Comment deleted]"`.
+  - If the comment has no replies, it is hard-deleted (`placeholder: false`). If it was the last remaining reply under an already-deleted parent, that orphaned deleted parent is also removed in the same transaction.
+- **Response `200`:** `{ "deleted": true, "placeholder": false, "id": "..." }`
+- **Errors:** `400 INVALID_ID`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`
+
+---
+
+### `PATCH /api/comments/[id]/visibility`
+
+Hides or unhides a comment on a published post.
+
+- **Access:** **Post author** (of that comment's post) or **Admin** only.
+- **Headers:** Trusted `Origin`, valid session cookie
+- **Request Body:** `{ "isHidden": true }` or `{ "isHidden": false }`
+- **Response `200`:** `{ "comment": { ...CommentDTO } }`
+- **Errors:**
+  - `400 INVALID_ID` / `INVALID_JSON` / `VALIDATION_ERROR`
+  - `401 UNAUTHORIZED`
+  - `403 FORBIDDEN` (bad Origin or neither post author nor Admin)
+  - `404 NOT_FOUND` (missing comment, or post is missing/not published)
+  - `409 CONFLICT` (cannot hide/unhide a deleted comment)
