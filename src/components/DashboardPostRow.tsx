@@ -92,6 +92,11 @@ export function DashboardPostRow({ post }: { post: PostSummaryDTO }) {
           >
             {isPublished ? "Published" : "Draft"}
           </span>
+          {post.isHidden ? (
+            <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 font-medium text-red-800">
+              Hidden by Admin
+            </span>
+          ) : null}
           <span className="text-stone-500">
             Updated {formatShortDate(post.updatedAt)}
           </span>
@@ -127,8 +132,13 @@ export function DashboardPostRow({ post }: { post: PostSummaryDTO }) {
         </Link>
         <button
           type="button"
-          disabled={pendingAction !== null}
+          disabled={pendingAction !== null || post.isHidden}
           onClick={handleToggleStatus}
+          title={
+            post.isHidden
+              ? "Hidden by Admin — only an Admin can restore this post."
+              : undefined
+          }
           className="rounded-lg border border-teal-700/30 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {pendingAction === "toggle"

@@ -16,6 +16,7 @@ import {
 } from "@/lib/security";
 import { CommentModel } from "@/models/comment.model";
 import { PostModel } from "@/models/post.model";
+import { ReportModel } from "@/models/report.model";
 import { updateCommentSchema } from "@/schemas/comment.schema";
 
 export const runtime = "nodejs";
@@ -206,6 +207,13 @@ export async function DELETE(
         { _id: new mongoose.Types.ObjectId(commentObjectId) },
         { session },
       );
+      await ReportModel.deleteMany(
+        {
+          targetType: "COMMENT",
+          targetId: new mongoose.Types.ObjectId(commentObjectId),
+        },
+        { session },
+      );
       placeholder = false;
 
       // Clean up orphaned [deleted] parent if this was its last remaining reply.
@@ -222,6 +230,10 @@ export async function DELETE(
           }).session(session);
           if (!remainingReplies) {
             await CommentModel.deleteOne({ _id: current.parentId }, { session });
+            await ReportModel.deleteMany(
+              { targetType: "COMMENT", targetId: current.parentId },
+              { session },
+            );
           }
         }
       }

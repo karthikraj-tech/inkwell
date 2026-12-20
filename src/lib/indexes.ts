@@ -1,6 +1,10 @@
-import type { Db, IndexSpecification, CreateIndexesOptions } from "mongodb";
+import type { CreateIndexesOptions, Db, IndexSpecification } from "mongodb";
+import { BookmarkModel } from "@/models/bookmark.model";
 import { CommentModel } from "@/models/comment.model";
+import { LikeModel } from "@/models/like.model";
+import { ModerationLogModel } from "@/models/moderation-log.model";
 import { PostModel } from "@/models/post.model";
+import { ReportModel } from "@/models/report.model";
 
 interface BetterAuthIndexSpec {
   collection: string;
@@ -8,13 +12,6 @@ interface BetterAuthIndexSpec {
   options: CreateIndexesOptions;
 }
 
-/**
- * Better Auth collections (user, session, account, verification) are owned by
- * Better Auth, so we create their required unique and lookup indexes here
- * directly on the MongoDB driver rather than defining second Mongoose models.
- * Names follow Better Auth's naming convention (<tableName>_<fields>_<idx|uidx>)
- * so the adapter recognizes them without conflicts.
- */
 const BETTER_AUTH_INDEXES: readonly BetterAuthIndexSpec[] = [
   {
     collection: "user",
@@ -65,4 +62,8 @@ export async function ensureAllIndexes(db: Db): Promise<void> {
   // createIndexes() only creates missing indexes and never drops existing ones.
   await PostModel.createIndexes();
   await CommentModel.createIndexes();
+  await LikeModel.createIndexes();
+  await BookmarkModel.createIndexes();
+  await ReportModel.createIndexes();
+  await ModerationLogModel.createIndexes();
 }

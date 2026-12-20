@@ -17,8 +17,11 @@ import {
   requireUser,
 } from "@/lib/security";
 import { buildUniqueSlug, slugifyTitle } from "@/lib/slug";
+import { BookmarkModel } from "@/models/bookmark.model";
 import { CommentModel } from "@/models/comment.model";
+import { LikeModel } from "@/models/like.model";
 import { PostModel } from "@/models/post.model";
+import { ReportModel } from "@/models/report.model";
 import { updatePostSchema } from "@/schemas/post.schema";
 
 export const runtime = "nodejs";
@@ -265,10 +268,11 @@ export async function DELETE(
         return;
       }
       deleted = true;
-      await CommentModel.deleteMany(
-        { postId: new mongoose.Types.ObjectId(objectId) },
-        { session },
-      );
+      const targetPostId = new mongoose.Types.ObjectId(objectId);
+      await CommentModel.deleteMany({ postId: targetPostId }, { session });
+      await LikeModel.deleteMany({ postId: targetPostId }, { session });
+      await BookmarkModel.deleteMany({ postId: targetPostId }, { session });
+      await ReportModel.deleteMany({ postId: targetPostId }, { session });
     });
   } finally {
     await session.endSession();

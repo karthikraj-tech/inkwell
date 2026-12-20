@@ -24,6 +24,7 @@ export interface CommentDTO {
   placeholder: string | null;
   isEdited: boolean;
   isHidden: boolean;
+  hiddenByRole: "AUTHOR" | "ADMIN" | null;
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
@@ -58,6 +59,7 @@ type CommentLike = {
   content: string;
   isEdited: boolean;
   isHidden: boolean;
+  hiddenByRole?: "AUTHOR" | "ADMIN" | null;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -78,6 +80,7 @@ export function serializeComment(
     parentId: comment.parentId ? comment.parentId.toString() : null,
     isEdited: comment.isDeleted ? false : comment.isEdited,
     isHidden: comment.isHidden,
+    hiddenByRole: comment.isHidden ? (comment.hiddenByRole ?? null) : null,
     isDeleted: comment.isDeleted,
     createdAt: comment.createdAt.toISOString(),
     updatedAt: comment.updatedAt.toISOString(),
@@ -131,10 +134,11 @@ export async function queryPostComments(
 
   const post = await PostModel.findById(postObjectId, {
     status: 1,
+    isHidden: 1,
     authorId: 1,
   }).lean();
 
-  if (!post || post.status !== "PUBLISHED") {
+  if (!post || post.status !== "PUBLISHED" || post.isHidden) {
     return null;
   }
 

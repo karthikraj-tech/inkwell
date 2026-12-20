@@ -71,6 +71,19 @@ const PostSchema = new Schema(
       type: Date,
       default: null,
     },
+    isHidden: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    hiddenBy: {
+      type: Schema.Types.ObjectId,
+      default: null,
+    },
+    hiddenAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     collection: "posts",
@@ -80,6 +93,14 @@ const PostSchema = new Schema(
 );
 
 PostSchema.index({ slug: 1 }, { unique: true, name: "posts_slug_unique" });
+PostSchema.index(
+  { status: 1, isHidden: 1, publishedAt: -1, createdAt: -1 },
+  { name: "posts_feed_status_hidden_date" },
+);
+PostSchema.index(
+  { status: 1, isHidden: 1, tags: 1, publishedAt: -1 },
+  { name: "posts_tags_status_hidden_date" },
+);
 PostSchema.index(
   { status: 1, publishedAt: -1, createdAt: -1 },
   { name: "posts_feed_status_date" },

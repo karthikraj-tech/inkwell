@@ -127,9 +127,10 @@ export async function POST(
 
   const post = await PostModel.findById(postObjectId, {
     status: 1,
+    isHidden: 1,
   }).lean();
 
-  if (!post || post.status !== "PUBLISHED") {
+  if (!post || post.status !== "PUBLISHED" || post.isHidden) {
     return postNotFoundResponse();
   }
 

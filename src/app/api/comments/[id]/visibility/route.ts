@@ -1,9 +1,6 @@
 import mongoose from "mongoose";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
-import {
-  commentNotFoundResponse,
-  serializeComment,
-} from "@/lib/comments";
+import { commentNotFoundResponse, serializeComment } from "@/lib/comments";
 import { connectToDatabase } from "@/lib/db";
 import {
   lookupAuthorNames,
@@ -16,6 +13,7 @@ import {
   requireUser,
 } from "@/lib/security";
 import { CommentModel } from "@/models/comment.model";
+import { ModerationLogModel } from "@/models/moderation-log.model";
 import { PostModel } from "@/models/post.model";
 import { updateCommentVisibilitySchema } from "@/schemas/comment.schema";
 
@@ -25,6 +23,7 @@ export const dynamic = "force-dynamic";
 /**
  * PATCH /api/comments/[id]/visibility
  * Hides or unhides a comment. Allowed for the post author or an Admin.
+ * A post author CANNOT unhide a comment that was hidden by an Admin.
  */
 export async function PATCH(
   request: Request,
@@ -65,16 +64,17 @@ export async function PATCH(
 
   const post = await PostModel.findById(existing.postId, {
     status: 1,
+    isHidden: 1,
     authorId: 1,
   }).lean();
-  if (!post) {
+  if (!post || post.status !== "PUBLISHED") {
     return commentNotFoundResponse();
   }
 
   const isPostAuthor = post.authorId.toString() === authResult.user.id;
   const isAdmin = authResult.user.role === "ADMIN";
 
-  if (post.status !== "PUBLISHED") {
+  if (post.isHidden && !isAdmin) {
     return commentNotFoundResponse();
   }
 
@@ -95,6 +95,27 @@ export async function PATCH(
   }
 
   const isHidden = parsed.data.isHidden;
+
+  // Enforce Admin precedence: a post author cannot unhide a comment hidden by an Admin.
+  if (
+    existing.isHidden &&
+    !isHidden &&
+    existing.hiddenByRole === "ADMIN" &&
+    !isAdmin
+  ) {
+    return jsonError(
+      403,
+      "FORBIDDEN",
+      "Only an Admin can restore a comment hidden by an Admin.",
+    );
+  }
+
+  const nextHiddenByRole = isHidden
+    ? isAdmin
+      ? "ADMIN"
+      : "AUTHOR"
+    : null;
+
   const updated = await CommentModel.findOneAndUpdate(
     {
       _id: new mongoose.Types.ObjectId(commentObjectId),
@@ -104,6 +125,7 @@ export async function PATCH(
       $set: {
         isHidden,
         hiddenBy: isHidden ? new mongoose.Types.ObjectId(authResult.user.id) : null,
+        hiddenByRole: nextHiddenByRole,
         hiddenAt: isHidden ? new Date() : null,
       },
     },
@@ -119,6 +141,17 @@ export async function PATCH(
       "CONFLICT",
       "Comment could not be updated. Refresh and try again.",
     );
+  }
+
+  if (isAdmin) {
+    await ModerationLogModel.create({
+      actorId: new mongoose.Types.ObjectId(authResult.user.id),
+      action: isHidden ? "HIDE_COMMENT" : "RESTORE_COMMENT",
+      targetType: "COMMENT",
+      targetId: new mongoose.Types.ObjectId(commentObjectId),
+      reportId: null,
+      note: "",
+    });
   }
 
   const authorNames = await lookupAuthorNames([updated.authorId]);

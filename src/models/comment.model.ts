@@ -35,6 +35,11 @@ const CommentSchema = new Schema(
       type: Schema.Types.ObjectId,
       default: null,
     },
+    hiddenByRole: {
+      type: String,
+      enum: ["AUTHOR", "ADMIN", null],
+      default: null,
+    },
     hiddenAt: {
       type: Date,
       default: null,

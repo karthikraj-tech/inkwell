@@ -224,6 +224,7 @@ export function CommentSection({
               <CommentItem
                 comment={thread}
                 currentUserId={currentUser?.id ?? null}
+                currentUserRole={currentUser?.role}
                 canModerate={canModerate}
                 isTopLevel
                 hasReplies={thread.replyCount > 0}
@@ -240,6 +241,7 @@ export function CommentSection({
                       key={reply.id}
                       comment={reply}
                       currentUserId={currentUser?.id ?? null}
+                      currentUserRole={currentUser?.role}
                       canModerate={canModerate}
                       isTopLevel={false}
                       onEdit={handleEdit}

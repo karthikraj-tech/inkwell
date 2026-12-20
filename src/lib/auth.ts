@@ -29,6 +29,12 @@ function createBetterAuthInstance(
           // input: false prevents clients from passing or updating role via API.
           input: false,
         },
+        bio: {
+          type: "string",
+          required: false,
+          defaultValue: "",
+          input: true,
+        },
       },
     },
     databaseHooks: {
@@ -38,8 +44,25 @@ function createBetterAuthInstance(
             data: {
               ...user,
               role: DEFAULT_USER_ROLE,
+              bio:
+                typeof user.bio === "string"
+                  ? user.bio.trim().slice(0, 300)
+                  : "",
             },
           }),
+        },
+        update: {
+          before: async (user) => {
+            if (typeof user.bio === "string") {
+              return {
+                data: {
+                  ...user,
+                  bio: user.bio.trim().slice(0, 300),
+                },
+              };
+            }
+            return { data: user };
+          },
         },
       },
     },

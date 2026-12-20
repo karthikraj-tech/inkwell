@@ -3,7 +3,10 @@ import mongoose from "mongoose";
 import type { z } from "zod";
 import { jsonError } from "@/lib/api-response";
 import { connectToDatabase, getMongoDb } from "@/lib/db";
+import { estimateReadingTime } from "@/lib/reading-time";
 import type { AuthenticatedUser } from "@/lib/security";
+import { BookmarkModel } from "@/models/bookmark.model";
+import { LikeModel } from "@/models/like.model";
 import {
   type PostDocument,
   PostModel,
@@ -23,7 +26,10 @@ export interface PostSummaryDTO {
   coverImageUrl: string | null;
   tags: string[];
   status: PostStatus;
+  isHidden: boolean;
   version: number;
+  readingTimeMinutes: number;
+  readingTimeLabel: string;
   author: PostAuthorSummary;
   publishedAt: string | null;
   createdAt: string;
@@ -42,6 +48,19 @@ export interface PaginatedPostsResult {
   totalPages: number;
 }
 
+export interface PublicAuthorProfileDTO {
+  id: string;
+  name: string;
+  bio: string;
+  joinedAt: string | null;
+}
+
+export interface PostEngagementDTO {
+  likeCount: number;
+  liked: boolean;
+  bookmarked: boolean;
+}
+
 type PostLike = {
   _id: mongoose.Types.ObjectId;
   title: string;
@@ -51,11 +70,20 @@ type PostLike = {
   coverImageUrl?: string | null;
   tags: string[];
   status: PostStatus;
+  isHidden?: boolean;
   authorId: mongoose.Types.ObjectId;
   version: number;
   publishedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
+};
+
+/**
+ * Filter matching posts that are publicly visible (published and not hidden by Admin).
+ */
+export const VISIBLE_PUBLISHED_FILTER = {
+  status: "PUBLISHED" as const,
+  isHidden: { $ne: true },
 };
 
 /**
@@ -132,6 +160,7 @@ export function serializePostSummary(
   authorNames: Map<string, string>,
 ): PostSummaryDTO {
   const authorIdStr = post.authorId.toString();
+  const reading = estimateReadingTime(post.content);
   return {
     id: post._id.toString(),
     title: post.title,
@@ -140,7 +169,10 @@ export function serializePostSummary(
     coverImageUrl: post.coverImageUrl ?? null,
     tags: [...post.tags],
     status: post.status,
+    isHidden: Boolean(post.isHidden),
     version: post.version,
+    readingTimeMinutes: reading.minutes,
+    readingTimeLabel: reading.label,
     author: {
       id: authorIdStr,
       name: authorNames.get(authorIdStr) ?? "Unknown author",
@@ -162,8 +194,7 @@ export function serializePostDetail(
 }
 
 /**
- * Shared read service for the public feed (PUBLISHED posts only).
- * Used by both GET /api/posts and Server Components.
+ * Shared read service for the public feed (visible PUBLISHED posts only).
  */
 export async function queryPublicPosts(params: {
   q?: string;
@@ -177,7 +208,7 @@ export async function queryPublicPosts(params: {
   await connectToDatabase();
 
   const filter: Record<string, unknown> = {
-    status: "PUBLISHED",
+    ...VISIBLE_PUBLISHED_FILTER,
   };
   if (tag) {
     filter.tags = tag;
@@ -212,13 +243,28 @@ export async function queryPublicPosts(params: {
 }
 
 /**
- * Returns popular tags from PUBLISHED posts only (never leaks draft tags).
+ * Returns all visible published posts for sitemap and RSS feed (no stale caching).
+ */
+export async function queryVisiblePostsForFeeds(limit = 50): Promise<PostDetailDTO[]> {
+  await connectToDatabase();
+
+  const posts = await PostModel.find(VISIBLE_PUBLISHED_FILTER)
+    .sort({ publishedAt: -1, updatedAt: -1, _id: -1 })
+    .limit(limit)
+    .lean();
+
+  const authorNames = await lookupAuthorNames(posts.map((p) => p.authorId));
+  return posts.map((post) => serializePostDetail(post, authorNames));
+}
+
+/**
+ * Returns popular tags from visible PUBLISHED posts only.
  */
 export async function queryPublishedTags(limit = 12): Promise<string[]> {
   await connectToDatabase();
 
   const results = await PostModel.aggregate<{ _id: string; count: number }>([
-    { $match: { status: "PUBLISHED" } },
+    { $match: VISIBLE_PUBLISHED_FILTER },
     { $unwind: "$tags" },
     { $group: { _id: "$tags", count: { $sum: 1 } } },
     { $sort: { count: -1, _id: 1 } },
@@ -229,7 +275,7 @@ export async function queryPublishedTags(limit = 12): Promise<string[]> {
 }
 
 /**
- * Shared read service for a signed-in user's own posts (drafts and published).
+ * Shared read service for a signed-in user's own posts (drafts, published, and hidden status).
  */
 export async function queryMyPosts(
   authorId: string,
@@ -275,6 +321,158 @@ export async function queryMyPosts(
   };
 }
 
+/**
+ * Returns a public author profile (NEVER email or secrets) and their visible published posts.
+ */
+export async function queryAuthorProfile(
+  authorObjectId: ObjectId,
+  params: { page: number; limit: number },
+): Promise<{
+  author: PublicAuthorProfileDTO;
+  posts: PaginatedPostsResult;
+} | null> {
+  await connectToDatabase();
+  const db = await getMongoDb();
+
+  const userDoc = await db.collection("user").findOne(
+    { _id: authorObjectId },
+    { projection: { name: 1, bio: 1, createdAt: 1 } },
+  );
+
+  if (!userDoc) {
+    return null;
+  }
+
+  const author: PublicAuthorProfileDTO = {
+    id: userDoc._id.toString(),
+    name: typeof userDoc.name === "string" && userDoc.name.trim() ? userDoc.name : "Unknown author",
+    bio: typeof userDoc.bio === "string" ? userDoc.bio : "",
+    joinedAt:
+      userDoc.createdAt instanceof Date
+        ? userDoc.createdAt.toISOString()
+        : null,
+  };
+
+  const filter = {
+    ...VISIBLE_PUBLISHED_FILTER,
+    authorId: new mongoose.Types.ObjectId(authorObjectId),
+  };
+  const skip = (params.page - 1) * params.limit;
+
+  const [postDocs, total] = await Promise.all([
+    PostModel.find(filter)
+      .sort({ publishedAt: -1, createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(params.limit)
+      .lean(),
+    PostModel.countDocuments(filter),
+  ]);
+
+  const nameMap = new Map([[author.id, author.name]]);
+  const items = postDocs.map((post) => serializePostSummary(post, nameMap));
+
+  return {
+    author,
+    posts: {
+      items,
+      page: params.page,
+      limit: params.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / params.limit)),
+    },
+  };
+}
+
+/**
+ * Returns engagement state (like count + whether viewer liked/bookmarked) for a post.
+ */
+export async function getPostEngagement(
+  postId: string | mongoose.Types.ObjectId,
+  viewerId: string | null,
+): Promise<PostEngagementDTO> {
+  await connectToDatabase();
+  const postObjectId = new mongoose.Types.ObjectId(postId.toString());
+
+  const [likeCount, userLike, userBookmark] = await Promise.all([
+    LikeModel.countDocuments({ postId: postObjectId }),
+    viewerId
+      ? LikeModel.exists({
+          postId: postObjectId,
+          userId: new mongoose.Types.ObjectId(viewerId),
+        })
+      : Promise.resolve(null),
+    viewerId
+      ? BookmarkModel.exists({
+          postId: postObjectId,
+          userId: new mongoose.Types.ObjectId(viewerId),
+        })
+      : Promise.resolve(null),
+  ]);
+
+  return {
+    likeCount,
+    liked: Boolean(userLike),
+    bookmarked: Boolean(userBookmark),
+  };
+}
+
+/**
+ * Returns private bookmarks for the signed-in user (visible published posts only).
+ */
+export async function queryUserBookmarks(
+  userId: string,
+  params: { page: number; limit: number },
+): Promise<PaginatedPostsResult> {
+  await connectToDatabase();
+  const userObjectId = new mongoose.Types.ObjectId(userId);
+  const skip = (params.page - 1) * params.limit;
+
+  const aggregated = await BookmarkModel.aggregate<{
+    items: PostDocument[];
+    totalCount: Array<{ count: number }>;
+  }>([
+    { $match: { userId: userObjectId } },
+    { $sort: { createdAt: -1, _id: -1 } },
+    {
+      $lookup: {
+        from: "posts",
+        localField: "postId",
+        foreignField: "_id",
+        as: "post",
+      },
+    },
+    { $unwind: "$post" },
+    {
+      $match: {
+        "post.status": "PUBLISHED",
+        "post.isHidden": { $ne: true },
+      },
+    },
+    { $replaceRoot: { newRoot: "$post" } },
+    {
+      $facet: {
+        items: [{ $skip: skip }, { $limit: params.limit }],
+        totalCount: [{ $count: "count" }],
+      },
+    },
+  ]);
+
+  const bucket = aggregated[0];
+  const posts = bucket?.items ?? [];
+  const total = bucket?.totalCount[0]?.count ?? 0;
+
+  const authorNames = await lookupAuthorNames(posts.map((p) => p.authorId));
+  const items = posts.map((post) => serializePostSummary(post, authorNames));
+
+  return {
+    items,
+    page: params.page,
+    limit: params.limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / params.limit)),
+  };
+}
+
 async function resolvePostForViewer(
   post: PostDocument | null,
   viewer: AuthenticatedUser | null,
@@ -283,8 +481,17 @@ async function resolvePostForViewer(
     return null;
   }
 
+  const isAuthor = viewer !== null && viewer.id === post.authorId.toString();
+  const isAdmin = viewer !== null && viewer.role === "ADMIN";
+
+  // Drafts are strictly author-only (even Admin gets null/404).
   if (post.status !== "PUBLISHED") {
-    if (!viewer || viewer.id !== post.authorId.toString()) {
+    if (!isAuthor) {
+      return null;
+    }
+  } else if (post.isHidden) {
+    // Admin-hidden posts disappear from all public views; only author or Admin can inspect.
+    if (!isAuthor && !isAdmin) {
       return null;
     }
   }
@@ -295,7 +502,6 @@ async function resolvePostForViewer(
 
 /**
  * Fetches a single post by slug applying identical visibility rules to API and RSCs.
- * Returns null for missing posts or drafts belonging to another user.
  */
 export async function getPostForViewerBySlug(
   rawSlug: string,
@@ -313,7 +519,6 @@ export async function getPostForViewerBySlug(
 
 /**
  * Fetches a single post by ObjectId applying identical visibility rules to API and RSCs.
- * Returns null for missing posts or drafts belonging to another user.
  */
 export async function getPostForViewerById(
   objectId: ObjectId,
@@ -353,6 +558,17 @@ export function isSlugDuplicateError(error: unknown): boolean {
 }
 
 /**
+ * Generic duplicate-key checker for MongoDB E11000 errors.
+ */
+export function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    Boolean(error) &&
+    typeof error === "object" &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+/**
  * Builds a clean validation error response from a ZodError.
  */
 export function validationErrorResponse(
@@ -368,7 +584,7 @@ export function validationErrorResponse(
 }
 
 /**
- * Helper to return a 404 when a post does not exist or is a private draft of another user.
+ * Helper to return a 404 when a post does not exist or is hidden/private draft.
  */
 export function postNotFoundResponse(): ReturnType<typeof jsonError> {
   return jsonError(404, "NOT_FOUND", "Post not found.");

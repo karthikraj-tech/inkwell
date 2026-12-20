@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ObjectId } from "mongodb";
 import { DashboardPostRow } from "@/components/DashboardPostRow";
 import { EmptyState } from "@/components/EmptyState";
 import { Pagination } from "@/components/Pagination";
+import { ProfileBioForm } from "@/components/ProfileBioForm";
 import { SiteHeader } from "@/components/SiteHeader";
+import { getMongoDb } from "@/lib/db";
 import { queryMyPosts } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/security";
 import { listMyPostsQuerySchema } from "@/schemas/post.schema";
@@ -35,7 +38,18 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     ? parsed.data
     : { status: undefined, page: 1, limit: 10 };
 
-  const result = await queryMyPosts(user.id, filters);
+  const [result, userDoc] = await Promise.all([
+    queryMyPosts(user.id, filters),
+    getMongoDb().then((db) =>
+      db
+        .collection("user")
+        .findOne(
+          { _id: new ObjectId(user.id) },
+          { projection: { bio: 1 } },
+        ),
+    ),
+  ]);
+  const initialBio = typeof userDoc?.bio === "string" ? userDoc.bio : "";
 
   const tabs: Array<{ label: string; value: string | undefined }> = [
     { label: "All", value: undefined },
@@ -62,6 +76,10 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           >
             New post
           </Link>
+        </div>
+
+        <div className="mt-6">
+          <ProfileBioForm initialBio={initialBio} />
         </div>
 
         <nav

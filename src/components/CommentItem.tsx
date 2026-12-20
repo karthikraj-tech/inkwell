@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { CommentForm } from "@/components/CommentForm";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ReportButton } from "@/components/ReportButton";
 import type { CommentDTO } from "@/lib/comments";
 
 interface CommentItemProps {
   comment: CommentDTO;
   currentUserId: string | null;
+  currentUserRole?: "USER" | "ADMIN";
   canModerate: boolean;
   isTopLevel: boolean;
   hasReplies?: boolean;
@@ -34,6 +36,7 @@ function formatCommentDate(iso: string): string {
 export function CommentItem({
   comment,
   currentUserId,
+  currentUserRole = "USER",
   canModerate,
   isTopLevel,
   hasReplies = false,
@@ -63,7 +66,13 @@ export function CommentItem({
 
   const canEdit = isCommentAuthor && !comment.isDeleted && !comment.isHidden;
   const canDelete = isCommentAuthor && !comment.isDeleted;
-  const canHideToggle = canModerate && !comment.isDeleted;
+  const hiddenByAdmin = comment.isHidden && comment.hiddenByRole === "ADMIN";
+  const canHideToggle =
+    canModerate &&
+    !comment.isDeleted &&
+    !(hiddenByAdmin && currentUserRole !== "ADMIN");
+  const canReport =
+    Boolean(currentUserId) && !isCommentAuthor && !comment.isDeleted && !comment.isHidden;
 
   async function handleConfirmDelete() {
     setPendingAction("delete");
@@ -115,7 +124,7 @@ export function CommentItem({
         ) : null}
         {comment.isHidden ? (
           <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
-            Hidden
+            {hiddenByAdmin ? "Hidden by Admin" : "Hidden"}
           </span>
         ) : null}
       </div>
@@ -164,7 +173,7 @@ export function CommentItem({
         </div>
       )}
 
-      {!editing && (canReply || canEdit || canDelete || canHideToggle) ? (
+      {!editing && (canReply || canEdit || canDelete || canHideToggle || canReport) ? (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-xs font-medium">
           {canReply ? (
             <button
@@ -209,6 +218,14 @@ export function CommentItem({
             >
               Delete
             </button>
+          ) : null}
+          {canReport ? (
+            <ReportButton
+              targetType="COMMENT"
+              targetId={comment.id}
+              label="Report"
+              className="text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"
+            />
           ) : null}
         </div>
       ) : null}
