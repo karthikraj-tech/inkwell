@@ -45,6 +45,14 @@ describe("database foundation, indexes, transactions, and health check", () => {
       .toArray();
     const postIndexes = await db.collection("posts").listIndexes().toArray();
     const commentIndexes = await db.collection("comments").listIndexes().toArray();
+    const rateLimitIndexes = await db.collection("rateLimit").listIndexes().toArray();
+    const commentRateLimitIndexes = await db
+      .collection("comment_rate_limits")
+      .listIndexes()
+      .toArray();
+
+    // Calling ensureAllIndexes a second time must succeed without error.
+    await ensureAllIndexes(db);
 
     expect(userIndexes.some((idx) => idx.name === "user_email_uidx" && idx.unique)).toBe(true);
     expect(sessionIndexes.some((idx) => idx.name === "session_token_uidx" && idx.unique)).toBe(true);
@@ -57,6 +65,27 @@ describe("database foundation, indexes, transactions, and health check", () => {
     ).toBe(true);
     expect(
       verificationIndexes.some((idx) => idx.name === "verification_identifier_idx"),
+    ).toBe(true);
+    expect(
+      verificationIndexes.some((idx) => idx.name === "verification_expiresAt_idx"),
+    ).toBe(true);
+    expect(
+      rateLimitIndexes.some((idx) => idx.name === "rateLimit_key_uidx" && idx.unique),
+    ).toBe(true);
+    expect(
+      rateLimitIndexes.some((idx) => idx.name === "rateLimit_lastRequest_idx"),
+    ).toBe(true);
+    expect(
+      commentRateLimitIndexes.some(
+        (idx) => idx.name === "comment_rate_limits_key_uidx" && idx.unique,
+      ),
+    ).toBe(true);
+    expect(
+      commentRateLimitIndexes.some(
+        (idx) =>
+          idx.name === "comment_rate_limits_resetAt_ttl" &&
+          idx.expireAfterSeconds === 0,
+      ),
     ).toBe(true);
     expect(postIndexes.some((idx) => idx.name === "posts_slug_unique" && idx.unique)).toBe(true);
     expect(postIndexes.some((idx) => idx.name === "posts_feed_status_date")).toBe(true);

@@ -7,7 +7,9 @@ import { queryPublicPosts, queryPublishedTags } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/security";
 import { listPostsQuerySchema } from "@/schemas/post.schema";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface HomePageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

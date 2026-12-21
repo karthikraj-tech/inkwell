@@ -7,7 +7,9 @@ import { queryUserBookmarks } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/security";
 import { paginationQuerySchema } from "@/schemas/extra.schema";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface BookmarksPageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

@@ -162,10 +162,10 @@ erDiagram
 Copy `.env.example` to `.env` and fill in your values (never commit `.env`):
 
 - `MONGODB_URI` — MongoDB Atlas or local replica set connection string.
-- `TEST_MONGODB_URI` — Optional dedicated test URI (database name **must** end in `_test`).
+- `TEST_MONGODB_URI` — Optional dedicated test URI for local/CI tests only (do **not** set on Vercel; database name **must** end in `_test`).
 - `BETTER_AUTH_SECRET` — Random signing secret (minimum 32 characters).
-- `BETTER_AUTH_URL` — Canonical app URL (e.g., `http://localhost:3000`).
-- `ALLOWED_ORIGINS` *(optional)* — Extra comma-separated origins allowed for cookie-authenticated write requests.
+- `BETTER_AUTH_URL` — Canonical app URL (e.g., `http://localhost:3000` locally, `https://your-domain.com` in production). Used for trusted Origin checks, canonical links, `robots.txt`, `sitemap.xml`, and `/feed.xml`. Required in production — never guessed from `VERCEL_URL`.
+- `ALLOWED_ORIGINS` *(optional)* — Extra comma-separated **exact** origins allowed for cookie-authenticated write requests. Wildcards such as `https://*.vercel.app` are rejected.
 
 ---
 
@@ -226,9 +226,9 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `lint`, `typecheck`, 
 
 ## Known Limitations
 
-- **In-memory rate limiting:** Both Better Auth's auth rate limiter and the per-user comment limiter store counters in a single Node.js process (`Map`). Counters reset on restart and are not shared across multiple serverless instances.
+- **MongoDB-backed rate limits & client IP headers:** Both Better Auth (`rateLimit`) and comment creation (`comment_rate_limits` with TTL cleanup) store counters in MongoDB so limits are shared across serverless instances. On Vercel, edge-overwritten headers (`x-vercel-forwarded-for`, `x-real-ip`, `x-forwarded-for`) identify clients while multi-value spoofed `x-forwarded-for` chains are rejected. If you deploy behind another reverse proxy without single-IP overwriting, Better Auth falls back to a shared per-path bucket in production.
 - **No email flows or file uploads:** Password reset emails, email verification, and image/file uploads are intentionally excluded (cover images use HTTPS URLs only).
-- **Manual first Admin:** The first Admin account must be promoted from the command line using `npm run make-admin -- email`.
+- **Manual first Admin & indexes:** The first Admin account (`npm run make-admin -- email`) and database indexes (`npm run db:indexes`) must be run explicitly from the command line. Both scripts preserve any `MONGODB_URI` already set in your terminal, print only the database name, and ask for confirmation.
 
 ---
 

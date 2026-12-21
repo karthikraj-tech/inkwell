@@ -86,7 +86,7 @@ export async function POST(
     return authResult.response;
   }
 
-  const rateLimit = checkRateLimit(
+  const rateLimit = await checkRateLimit(
     `comment:create:${authResult.user.id}`,
     COMMENT_CREATE_RATE_LIMIT,
   );

@@ -9,7 +9,9 @@ import { queryAuthorProfile } from "@/lib/posts";
 import { getCurrentUser, parseObjectId } from "@/lib/security";
 import { paginationQuerySchema } from "@/schemas/extra.schema";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface AuthorPageProps {
   params: Promise<{ id: string }>;

@@ -1,7 +1,13 @@
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { betterAuth } from "better-auth";
 import { getMongoClient, getMongoDb } from "@/lib/db";
-import { getAllowedOrigins, getAuthSecret, getAuthUrl, getMongoUri } from "@/lib/env";
+import {
+  assertProductionEnv,
+  getAllowedOrigins,
+  getAuthSecret,
+  getAuthUrl,
+  getMongoUri,
+} from "@/lib/env";
 import { DEFAULT_USER_ROLE } from "@/lib/roles";
 
 function createBetterAuthInstance(
@@ -68,8 +74,10 @@ function createBetterAuthInstance(
     },
     rateLimit: {
       // Explicitly enabled in development/test as well as production.
+      // Stored in MongoDB so all serverless instances share the same counters.
       enabled: true,
-      storage: "memory",
+      storage: "database",
+      modelName: "rateLimit",
       window: 60,
       max: 60,
       customRules: {
@@ -81,6 +89,17 @@ function createBetterAuthInstance(
           window: 60,
           max: 5,
         },
+      },
+    },
+    advanced: {
+      ipAddress: {
+        // Vercel overwrites these headers at the edge. Without trustedProxies,
+        // Better Auth only accepts single-value IPs, blocking spoofed XFF chains.
+        ipAddressHeaders: [
+          "x-vercel-forwarded-for",
+          "x-real-ip",
+          "x-forwarded-for",
+        ],
       },
     },
   });
@@ -110,6 +129,10 @@ if (!globalThis.__inkwellAuthCache) {
  * Returns the cached Better Auth instance backed by the shared Mongoose MongoClient.
  */
 export async function getAuth(): Promise<AuthInstance> {
+  if (process.env.NODE_ENV === "production") {
+    assertProductionEnv();
+  }
+
   const currentUri = getMongoUri();
   if (authCache.instance && authCache.uri === currentUri) {
     return authCache.instance;

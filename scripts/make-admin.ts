@@ -1,9 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import dotenv from "dotenv";
 import type { Db } from "mongodb";
 import { z } from "zod";
 import { disconnectFromDatabase, getMongoDb } from "@/lib/db";
+import { confirmDatabaseAction, loadEnvKeepingTerminalMongoUri } from "./cli-env";
 
 const emailSchema = z.string().trim().email().toLowerCase();
 
@@ -55,8 +55,7 @@ export async function promoteUserToAdminByEmail(
 }
 
 async function main(): Promise<void> {
-  dotenv.config({ path: ".env.local" });
-  dotenv.config({ path: ".env" });
+  loadEnvKeepingTerminalMongoUri();
 
   const emailArg = process.argv[2];
   if (!emailArg) {
@@ -64,10 +63,25 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const parsedEmail = emailSchema.safeParse(emailArg);
+  if (!parsedEmail.success) {
+    console.error("Please provide a valid user email address.");
+    process.exit(1);
+  }
+
   try {
     const db = await getMongoDb();
-    const promoted = await promoteUserToAdminByEmail(db, emailArg);
-    console.log(`Promoted ${promoted.email} (${promoted.id}) to role ${promoted.role}.`);
+    const confirmed = await confirmDatabaseAction(
+      db.databaseName,
+      `Promote existing user "${parsedEmail.data}" to role ADMIN.`,
+    );
+    if (!confirmed) {
+      console.log("Cancelled. No user role was changed.");
+      return;
+    }
+
+    const promoted = await promoteUserToAdminByEmail(db, parsedEmail.data);
+    console.log(`Promoted ${promoted.email} (${promoted.id}) to role ${promoted.role} in "${db.databaseName}".`);
   } finally {
     await disconnectFromDatabase();
   }

@@ -89,7 +89,7 @@ describe("Phase 7: Security audit regression tests", () => {
 
   beforeEach(async () => {
     await clearTestDatabase();
-    resetRateLimitStore();
+    await resetRateLimitStore();
   });
 
   afterAll(async () => {

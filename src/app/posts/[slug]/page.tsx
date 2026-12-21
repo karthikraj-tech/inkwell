@@ -13,6 +13,7 @@ import { isSafeImageUrl } from "@/lib/markdown";
 import { getPostEngagement, getPostForViewerBySlug } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/security";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 

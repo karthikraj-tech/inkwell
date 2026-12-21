@@ -1,7 +1,7 @@
-interface RateLimitEntry {
-  count: number;
-  resetAt: number;
-}
+import { MongoServerError } from "mongodb";
+import { getMongoDb } from "@/lib/db";
+
+export const COMMENT_RATE_LIMIT_COLLECTION = "comment_rate_limits";
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -9,71 +9,56 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
-declare global {
-  var __inkwellRateLimitStore: Map<string, RateLimitEntry> | undefined;
+interface RateLimitDocument {
+  key: string;
+  count: number;
+  resetAt: Date;
 }
 
-const MAX_ENTRIES = 10_000;
-
-function getStore(): Map<string, RateLimitEntry> {
-  if (!globalThis.__inkwellRateLimitStore) {
-    globalThis.__inkwellRateLimitStore = new Map<string, RateLimitEntry>();
-  }
-  return globalThis.__inkwellRateLimitStore;
-}
-
-function pruneExpired(store: Map<string, RateLimitEntry>, now: number): void {
-  for (const [key, entry] of store) {
-    if (now >= entry.resetAt) {
-      store.delete(key);
-    }
-  }
-  if (store.size <= MAX_ENTRIES) {
-    return;
-  }
-  const overflow = store.size - MAX_ENTRIES;
-  let removed = 0;
-  for (const key of store.keys()) {
-    store.delete(key);
-    if (++removed >= overflow) {
-      break;
-    }
-  }
+function isDuplicateKeyError(error: unknown): boolean {
+  return error instanceof MongoServerError && error.code === 11000;
 }
 
 /**
- * Simple in-memory fixed-window rate limiter keyed by arbitrary string (e.g. user ID).
- *
- * Limitations:
- * - State lives inside a single Node.js process (Map in RAM).
- * - Counters reset on server restart or serverless cold start.
- * - Multiple serverless instances do not share counters (use MongoDB/Redis for shared limits).
+ * MongoDB-backed atomic fixed-window rate limiter keyed by arbitrary string (e.g. user ID).
+ * Shared across all serverless instances; expired windows are automatically removed by a TTL index.
  */
-export function checkRateLimit(
+export async function checkRateLimit(
   key: string,
   options: { max: number; windowMs: number },
-): RateLimitResult {
-  const now = Date.now();
-  const store = getStore();
-  pruneExpired(store, now);
+  attempt = 0,
+): Promise<RateLimitResult> {
+  const db = await getMongoDb();
+  const collection = db.collection<RateLimitDocument>(COMMENT_RATE_LIMIT_COLLECTION);
+  const now = new Date();
+  const nextReset = new Date(now.getTime() + options.windowMs);
 
-  const existing = store.get(key);
-  if (!existing || now >= existing.resetAt) {
-    store.set(key, {
-      count: 1,
-      resetAt: now + options.windowMs,
-    });
+  // Fast path: atomically increment an active window that is still below max.
+  const incremented = await collection.findOneAndUpdate(
+    {
+      key,
+      resetAt: { $gt: now },
+      count: { $lt: options.max },
+    },
+    { $inc: { count: 1 } },
+    { returnDocument: "after" },
+  );
+
+  if (incremented) {
     return {
       allowed: true,
-      remaining: Math.max(0, options.max - 1),
+      remaining: Math.max(0, options.max - incremented.count),
       retryAfterSeconds: 0,
     };
   }
 
-  if (existing.count >= options.max) {
+  // Check whether the key exists and is either exhausted or expired.
+  const existing = await collection.findOne({ key });
+
+  if (existing && existing.resetAt.getTime() > now.getTime()) {
     const retryAfterSeconds = Math.max(
       1,
-      Math.ceil((existing.resetAt - now) / 1000),
+      Math.ceil((existing.resetAt.getTime() - now.getTime()) / 1000),
     );
     return {
       allowed: false,
@@ -82,19 +67,59 @@ export function checkRateLimit(
     };
   }
 
-  existing.count += 1;
-  return {
-    allowed: true,
-    remaining: Math.max(0, options.max - existing.count),
-    retryAfterSeconds: 0,
-  };
+  if (existing) {
+    // Window has expired: atomically reset it (only one concurrent caller succeeds).
+    const resetDoc = await collection.findOneAndUpdate(
+      { key, resetAt: { $lte: now } },
+      { $set: { count: 1, resetAt: nextReset } },
+      { returnDocument: "after" },
+    );
+
+    if (resetDoc) {
+      return {
+        allowed: true,
+        remaining: Math.max(0, options.max - resetDoc.count),
+        retryAfterSeconds: 0,
+      };
+    }
+
+    if (attempt < 3) {
+      return checkRateLimit(key, options, attempt + 1);
+    }
+
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSeconds: 1,
+    };
+  }
+
+  // First request ever for this key (or previous doc was removed by TTL).
+  try {
+    await collection.insertOne({
+      key,
+      count: 1,
+      resetAt: nextReset,
+    });
+    return {
+      allowed: true,
+      remaining: Math.max(0, options.max - 1),
+      retryAfterSeconds: 0,
+    };
+  } catch (error: unknown) {
+    if (isDuplicateKeyError(error) && attempt < 3) {
+      return checkRateLimit(key, options, attempt + 1);
+    }
+    throw error;
+  }
 }
 
 /**
- * Clears all rate-limit entries (used in automated tests).
+ * Clears all comment rate-limit documents (used in automated tests).
  */
-export function resetRateLimitStore(): void {
-  getStore().clear();
+export async function resetRateLimitStore(): Promise<void> {
+  const db = await getMongoDb();
+  await db.collection(COMMENT_RATE_LIMIT_COLLECTION).deleteMany({});
 }
 
 export const COMMENT_CREATE_RATE_LIMIT = {

@@ -11,7 +11,9 @@ import { queryMyPosts } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/security";
 import { listMyPostsQuerySchema } from "@/schemas/post.schema";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface DashboardPageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

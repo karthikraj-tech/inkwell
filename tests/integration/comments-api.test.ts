@@ -108,7 +108,7 @@ describe("Phase 4: Comments REST API", () => {
 
   beforeEach(async () => {
     await clearTestDatabase();
-    resetRateLimitStore();
+    await resetRateLimitStore();
   });
 
   afterAll(async () => {

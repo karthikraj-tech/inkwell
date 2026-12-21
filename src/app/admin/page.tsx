@@ -5,7 +5,9 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { getAdminModerationData } from "@/lib/moderation";
 import { getCurrentUser } from "@/lib/security";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function AdminPage() {
   const user = await getCurrentUser();

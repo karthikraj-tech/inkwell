@@ -48,6 +48,28 @@ const BETTER_AUTH_INDEXES: readonly BetterAuthIndexSpec[] = [
     keys: { expiresAt: 1 },
     options: { name: "verification_expiresAt_idx" },
   },
+  // Better Auth database-backed rateLimit collection
+  {
+    collection: "rateLimit",
+    keys: { key: 1 },
+    options: { unique: true, name: "rateLimit_key_uidx" },
+  },
+  {
+    collection: "rateLimit",
+    keys: { lastRequest: 1 },
+    options: { name: "rateLimit_lastRequest_idx" },
+  },
+  // Comment creation database-backed rate limits (with automatic TTL cleanup)
+  {
+    collection: "comment_rate_limits",
+    keys: { key: 1 },
+    options: { unique: true, name: "comment_rate_limits_key_uidx" },
+  },
+  {
+    collection: "comment_rate_limits",
+    keys: { resetAt: 1 },
+    options: { expireAfterSeconds: 0, name: "comment_rate_limits_resetAt_ttl" },
+  },
 ];
 
 /**

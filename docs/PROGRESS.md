@@ -1,6 +1,6 @@
 # Inkwell — Build Progress
 
-Current Status: **Phase 7 Complete (Ready for Phase 8: Vercel Deployment when requested)**
+Current Status: **Phase 8 Complete (Ready for user Vercel deployment & Atlas setup)**
 
 ## Phase Checklist
 
@@ -15,7 +15,7 @@ Current Status: **Phase 7 Complete (Ready for Phase 8: Vercel Deployment when re
   - [x] **6B:** Unique post/comment reports, Admin moderation dashboard (`/admin`, server-side `ADMIN` check), counts, hide/restore/dismiss, immutable `moderation_logs`, Admin-hidden posts excluded from every public surface (author cannot undo), post author cannot unhide Admin-hidden comment, transactional delete cleanup.
   - [x] **6C:** Per-post SEO & Open Graph/Twitter metadata, dynamic `sitemap.xml`, `robots.txt`, XML-escaped uncached RSS `/feed.xml`, reading time, and persistent dark mode (`ThemeToggle` + no-flash bootstrap).
 - [x] **Phase 7 — Testing, Security and CI:** Full API & server-page security audit, 6 security fixes (`404` on hidden posts/comments for non-moderators, `hiddenByRole` reset on soft-delete, block reporting hidden comments, strict 24-hex ObjectId validation, HTTP security headers in `next.config.ts`), regression tests (`security-audit.test.ts`), GitHub Actions CI (`.github/workflows/ci.yml` with dummy CI env & `mongodb-memory-server` replica set + standalone index check), and complete [README.md](../README.md) with Mermaid diagrams.
-- [ ] **Phase 8 — Vercel Deployment:** Production MongoDB Atlas setup, indexes, env vars, Vercel deployment & smoke verification.
+- [x] **Phase 8 — Vercel Deployment Preparation:** Pinned Node `24.x` (`package.json` + CI), added small serverless MongoDB pool (`maxPoolSize: 5`, `minPoolSize: 0`, timeouts) with `autoIndex: false` in production, moved Better Auth (`rateLimit`) and comment creation (`comment_rate_limits` with TTL index) rate limits into MongoDB, configured Vercel IP header preference (`x-vercel-forwarded-for`, `x-real-ip`, `x-forwarded-for`), enforced explicit `BETTER_AUTH_URL` in production without trusting `VERCEL_URL` or wildcard `*.vercel.app` origins, marked `robots.txt` + all DB-backed routes/pages `runtime = "nodejs"` and `dynamic = "force-dynamic"`, added `Strict-Transport-Security` and safe `Content-Security-Policy` headers, hardened `db:indexes` and `make-admin` to preserve terminal `MONGODB_URI`, print only the DB name, and prompt for confirmation, and added `tests/integration/phase8-deployment.test.ts`. *(User must still complete Atlas Network Access, run `npm run db:indexes` twice, set Vercel env vars, deploy, and smoke-test.)*
 
 ## Verification Log
 
@@ -30,3 +30,4 @@ Current Status: **Phase 7 Complete (Ready for Phase 8: Vercel Deployment when re
 | 2026-12-19 | Phase 5 | `npm test` (37/37 passed), `npm run typecheck`, `npm run lint`, `npm run build` | Added `markdown-safety.test.ts`, fixed React 19 `set-state-in-effect` lint error in `FeedControls` via `key`, and verified all UI routes build cleanly. |
 | 2026-12-20 | Phase 6A/6B/6C | `npm test` (40/40 passed), `npm run build`, `npm run typecheck`, `npm run lint` | Extracted `report-constants.ts` for client bundle safety; updated `ThemeToggle` to `useSyncExternalStore`. Note: live `npm run db:indexes` against Atlas timed out due to IP whitelist — re-run after whitelisting current IP. |
 | 2026-12-20 | Phase 7 | `npm test` (44/44 passed), `npm run build`, `npm run typecheck`, `npm run lint`, standalone CI index check (`passed`) | Completed security audit + fixes, added `security-audit.test.ts`, added `.github/workflows/ci.yml` (verified standalone `ensureAllIndexes` idempotency with `mongodb-memory-server`), and wrote complete `README.md`. |
+| 2026-12-21 | Phase 8 | `npm test` (49/49 passed), `npm run build` (all DB/feed/robots routes `ƒ`), `npm run typecheck`, `npm run lint`, CI index check | Serverless-ready pooling & DB-backed rate limits, hardened CLI scripts, strict production env & origin checks, `robots.txt` dynamic, HSTS + safe CSP headers. Live Atlas `db:indexes` and Vercel dashboard deployment remain user actions. |

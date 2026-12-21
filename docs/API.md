@@ -36,8 +36,8 @@ Checks MongoDB connectivity without exposing connection details.
 
 ### Better Auth Endpoints (`/api/auth/[...all]`)
 
-- `POST /api/auth/sign-up/email` — Register with `{ name, email, password }` (password min 8 chars; `role` is ignored and always set to `"USER"`). Rate-limited to 5 requests per 60s per IP.
-- `POST /api/auth/sign-in/email` — Sign in with `{ email, password }`. Sets HTTP-only session cookie. Rate-limited to 5 requests per 60s per IP.
+- `POST /api/auth/sign-up/email` — Register with `{ name, email, password }` (password min 8 chars; `role` is ignored and always set to `"USER"`). Rate-limited to 5 requests per 60s per IP (stored in MongoDB `rateLimit` collection; prefers `x-vercel-forwarded-for`, `x-real-ip`, `x-forwarded-for` and rejects spoofed multi-value chains).
+- `POST /api/auth/sign-in/email` — Sign in with `{ email, password }`. Sets HTTP-only session cookie. Rate-limited to 5 requests per 60s per IP (stored in MongoDB `rateLimit` collection).
 - `POST /api/auth/sign-out` — Clears session cookie.
 - `GET /api/auth/get-session` — Returns current session/user or `null`.
 
@@ -238,7 +238,7 @@ Creates a top-level comment or a 1-level reply on a **`PUBLISHED` post**.
 
 - **Access:** Signed-in User or Admin
 - **Headers:** Trusted `Origin`, valid session cookie
-- **Rate Limit:** `10` comments per `60` seconds per authenticated user (`429 RATE_LIMITED` with `Retry-After` header). Uses in-memory storage (resets on restart and is not shared across multiple serverless instances).
+- **Rate Limit:** `10` comments per `60` seconds per authenticated user (`429 RATE_LIMITED` with `Retry-After` header). Stored atomically in MongoDB (`comment_rate_limits` collection with automatic TTL expiration) so limits are shared across serverless instances.
 - **Request Body:**
   - `content`: string (trimmed, 1–2,000 chars, required)
   - `parentId`: ObjectId string or `null` (optional). If provided, the parent must exist, belong to the **same post**, be a **top-level** comment (`parentId: null`), and must not be deleted or hidden.

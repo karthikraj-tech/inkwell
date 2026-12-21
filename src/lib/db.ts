@@ -22,10 +22,15 @@ if (!globalThis.__inkwellMongooseCache) {
   globalThis.__inkwellMongooseCache = cache;
 }
 
+if (process.env.NODE_ENV === "production") {
+  // Never build indexes automatically on production serverless cold starts.
+  mongoose.set("autoIndex", false);
+}
+
 /**
- * Connects to MongoDB via Mongoose using one cached connection across hot reloads.
- * This same underlying MongoClient is shared with Better Auth so both use one pool
- * and Better Auth can run multi-document transactions.
+ * Connects to MongoDB via Mongoose using one cached connection across hot reloads
+ * and warm serverless invocations. This same underlying MongoClient is shared with
+ * Better Auth so both use one small pool and Better Auth can run transactions.
  */
 export async function connectToDatabase(uriOverride?: string): Promise<Mongoose> {
   const targetUri = uriOverride ?? getMongoUri();
@@ -51,6 +56,12 @@ export async function connectToDatabase(uriOverride?: string): Promise<Mongoose>
   cache.promise = mongoose
     .connect(targetUri, {
       bufferCommands: false,
+      autoIndex: false,
+      // Keep the pool small so many serverless instances do not exhaust Atlas limits.
+      maxPoolSize: 5,
+      minPoolSize: 0,
+      serverSelectionTimeoutMS: 5_000,
+      socketTimeoutMS: 45_000,
     })
     .then((mongooseInstance) => {
       cache.conn = mongooseInstance;

@@ -3,6 +3,7 @@ import { AuthForm } from "@/components/AuthForm";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getCurrentUser } from "@/lib/security";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export default async function LoginPage() {

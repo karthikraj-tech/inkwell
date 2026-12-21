@@ -5,7 +5,9 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { getPostForViewerBySlug } from "@/lib/posts";
 import { getCurrentUser } from "@/lib/security";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function EditPostPage({
   params,

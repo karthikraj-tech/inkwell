@@ -129,7 +129,7 @@ describe("Phase 6A, 6B, and 6C", () => {
 
   beforeEach(async () => {
     await clearTestDatabase();
-    resetRateLimitStore();
+    await resetRateLimitStore();
   });
 
   afterAll(async () => {
