@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Dummy CI-only values — never use Atlas or real secrets in CI.
+  MONGODB_URI: mongodb://127.0.0.1:27017/inkwell_test
+  BETTER_AUTH_SECRET: ci-only-dummy-secret-at-least-32-characters-long
+  BETTER_AUTH_URL: http://localhost:3000
+  ALLOWED_ORIGINS: http://localhost:3000
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Run tests (mongodb-memory-server replica set)
+        run: npm test
+
+      - name: Verify standalone index creation (idempotent)
+        run: |
+          npx tsx -e "import { MongoMemoryReplSet } from 'mongodb-memory-server'; import { connectToDatabase, disconnectFromDatabase, getMongoDb } from './src/lib/db'; import { ensureAllIndexes } from './src/lib/indexes'; (async () => { const rs = await MongoMemoryReplSet.create({ replSet: { count: 1, dbName: 'inkwell_test' } }); try { const uri = rs.getUri('inkwell_test'); process.env.MONGODB_URI = uri; await connectToDatabase(uri); const db = await getMongoDb(); await ensureAllIndexes(db); await ensureAllIndexes(db); console.log('CI index creation verified idempotently.'); } finally { await disconnectFromDatabase(); await rs.stop(); } })().catch((err) => { console.error(err); process.exit(1); });"
+
+      - name: Build Next.js app
+        run: npm run build

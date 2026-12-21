@@ -64,8 +64,11 @@ export async function PATCH(
     return commentNotFoundResponse();
   }
 
-  const post = await PostModel.findById(existing.postId, { status: 1 }).lean();
-  if (!post || post.status !== "PUBLISHED") {
+  const post = await PostModel.findById(existing.postId, {
+    status: 1,
+    isHidden: 1,
+  }).lean();
+  if (!post || post.status !== "PUBLISHED" || post.isHidden) {
     return commentNotFoundResponse();
   }
 
@@ -152,6 +155,13 @@ export async function DELETE(
   }
 
   if (existing.authorId.toString() !== authResult.user.id) {
+    const post = await PostModel.findById(existing.postId, {
+      status: 1,
+      isHidden: 1,
+    }).lean();
+    if (!post || post.status !== "PUBLISHED" || post.isHidden) {
+      return commentNotFoundResponse();
+    }
     return jsonError(
       403,
       "FORBIDDEN",
@@ -194,6 +204,7 @@ export async function DELETE(
               deletedAt: new Date(),
               isHidden: false,
               hiddenBy: null,
+              hiddenByRole: null,
               hiddenAt: null,
             },
           },

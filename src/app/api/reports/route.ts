@@ -55,7 +55,7 @@ export async function POST(request: Request): Promise<Response> {
     postId = post._id;
   } else {
     const comment = await CommentModel.findOne(
-      { _id: targetObjectId, isDeleted: false },
+      { _id: targetObjectId, isDeleted: false, isHidden: false },
       { _id: 1, postId: 1 },
     ).lean();
     if (!comment) {

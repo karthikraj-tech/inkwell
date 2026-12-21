@@ -51,12 +51,14 @@ export function assertTrustedOrigin(
   return null;
 }
 
+const OBJECT_ID_HEX_REGEX = /^[0-9a-fA-F]{24}$/;
+
 /**
- * Parses a MongoDB ObjectId string safely, returning null if invalid.
+ * Parses a MongoDB ObjectId string safely (strict 24-hex format), returning null if invalid.
  */
 export function parseObjectId(value: string): ObjectId | null {
   const trimmed = value.trim();
-  if (!ObjectId.isValid(trimmed)) {
+  if (!OBJECT_ID_HEX_REGEX.test(trimmed)) {
     return null;
   }
   return new ObjectId(trimmed);

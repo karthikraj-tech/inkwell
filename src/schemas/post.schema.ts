@@ -5,12 +5,18 @@ import { POST_STATUSES } from "@/models/post.model";
 
 export const MAX_POSTS_PAGE_SIZE = 50;
 
+const OBJECT_ID_HEX_REGEX = /^[0-9a-fA-F]{24}$/;
+
 export const objectIdSchema = z
   .string()
   .trim()
-  .refine((value) => mongoose.Types.ObjectId.isValid(value), {
-    message: "Invalid ObjectId.",
-  });
+  .refine(
+    (value) =>
+      OBJECT_ID_HEX_REGEX.test(value) && mongoose.Types.ObjectId.isValid(value),
+    {
+      message: "Invalid ObjectId.",
+    },
+  );
 
 const tagSchema = z
   .string()

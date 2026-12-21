@@ -96,8 +96,11 @@ export async function PATCH(
   }
 
   if (existing.authorId.toString() !== authResult.user.id) {
-    // Hide draft existence from everyone except its author; return 403 for published posts.
-    if (existing.status === "DRAFT") {
+    // Hide draft and Admin-hidden post existence from non-moderators; return 403 for published posts.
+    if (
+      existing.status === "DRAFT" ||
+      (existing.isHidden && authResult.user.role !== "ADMIN")
+    ) {
       return postNotFoundResponse();
     }
     return jsonError(
@@ -243,7 +246,7 @@ export async function DELETE(
   const isAuthor = existing.authorId.toString() === authResult.user.id;
   const isAdmin = authResult.user.role === "ADMIN";
   if (!isAuthor && !isAdmin) {
-    if (existing.status === "DRAFT") {
+    if (existing.status === "DRAFT" || existing.isHidden) {
       return postNotFoundResponse();
     }
     return jsonError(
